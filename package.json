@@ -1,6 +1,6 @@
 {
   "name": "repo-wrapped",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Spotify Wrapped for any git repository. Offline, from git log alone.",
   "keywords": [
     "git",

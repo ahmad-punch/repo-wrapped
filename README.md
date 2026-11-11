@@ -173,6 +173,7 @@ Hours use each commit's own author timezone, so a 23:00 commit in Karachi and on
 
 - A PNG export alongside the SVG card for platforms that do not render SVG.
 - Run `Co-authored-by` trailers through the mailmap as well, so pairing stats merge aliases the way authors already do.
+- Regenerate the README demo card with `--compare` so the delta badges are visible at a glance.
 
 ## Contributing
 

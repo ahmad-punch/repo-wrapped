@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-11-11
+
+### Added
+- `--compare <yyyy>` shows the selected `--year` (default: the current year) against another year: deltas with up/down markers for commits, active days, longest streak, files touched and lines, and whether the peak hour, peak day, persona, top language and personality changed, with a one-line summary. It appears as a card in the terminal, a `comparison` key in `--json`, delta badges and a summary footer on the `--svg` card, and a table in `--md`. A comparison year with no commits gets a clear explanation instead of deltas.
+- `--alias-file <file>` merges authors who commit under several names, using git's `.mailmap` format layered over the repo's own `.mailmap`.
+
+### Changed
+- `git log` runs with `--use-mailmap`, so `--author` matches mapped identities even when `log.mailmap` is off.
+- The default author (`user.email`) is resolved through the mailmap, so a personal wrap includes commits under your canonical identity.
+- `--json` output includes `filters.aliasFile`.
+
 ## [0.1.0] - 2026-10-28
 
 ### Added
