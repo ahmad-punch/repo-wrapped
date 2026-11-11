@@ -21,4 +21,6 @@ export interface LogOptions {
   until?: string;
   author?: string;
   branch?: string;
+  /** A mailmap-format file merged over the repo's `.mailmap`. */
+  aliasFile?: string;
 }

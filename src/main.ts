@@ -23,6 +23,7 @@ interface CliOptions {
   author?: string;
   allAuthors?: boolean;
   branch?: string;
+  aliasFile?: string;
   top: number;
   json?: boolean;
   md?: string | boolean;
@@ -50,6 +51,7 @@ function buildProgram(): Command {
     .option("--author <pattern>", "only commits whose author matches (default: your git user.email)")
     .option("--all-authors", "wrap every author and show a leaderboard and bus factor")
     .option("--branch <name>", "branch or revision to read (default: HEAD)")
+    .option("--alias-file <file>", "extra .mailmap-format file that merges authors who use several names")
     .option("--top <n>", "how many items in each top list", positiveInt, 5)
     .option("--json", "print raw stats as JSON instead of cards")
     .option("--md [file]", "write a Markdown summary to a file, or print it when no file is given")
@@ -76,7 +78,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       path,
       allAuthors: options.allAuthors ?? false,
       top: options.top,
-      ...pick(options, ["since", "until", "year", "author", "branch"]),
+      ...pick(options, ["since", "until", "year", "author", "branch", "aliasFile"]),
     });
     if (options.svg) {
       await writeFile(options.svg, renderSvg(stats), "utf8");

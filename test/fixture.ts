@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-interface Author {
+export interface Author {
   name: string;
   email: string;
 }
@@ -37,14 +37,14 @@ function git(dir: string, args: string[], env: NodeJS.ProcessEnv = {}): string {
   });
 }
 
-function write(dir: string, path: string, lines: number, prefix = "line"): void {
+export function write(dir: string, path: string, lines: number, prefix = "line"): void {
   const full = join(dir, path);
   mkdirSync(dirname(full), { recursive: true });
   const body = Array.from({ length: lines }, (_, i) => `${prefix} ${i + 1}`).join("\n");
   writeFileSync(full, `${body}\n`);
 }
 
-function commit(dir: string, author: Author, date: string, message: string): void {
+export function commit(dir: string, author: Author, date: string, message: string): void {
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "--quiet", "--allow-empty", "-m", message], {
     GIT_AUTHOR_NAME: author.name,

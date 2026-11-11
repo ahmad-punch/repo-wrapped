@@ -69,11 +69,30 @@ export async function currentUserEmail(cwd: string): Promise<string | null> {
   return result.code === 0 && email !== "" ? email : null;
 }
 
+/** `-c mailmap.file=...` layers an alias file on top of the repo's own `.mailmap`. */
+function mailmapConfig(aliasFile: string | undefined): string[] {
+  return aliasFile ? ["-c", `mailmap.file=${aliasFile}`] : [];
+}
+
+/**
+ * The address git will show for `email` once `.mailmap` and the alias file are
+ * applied, so a personal wrap still finds you when your config uses an old alias.
+ */
+export async function canonicalEmail(cwd: string, email: string, aliasFile?: string): Promise<string> {
+  const name = (await git(["config", "user.name"], cwd)).stdout.trim();
+  const contact = name ? `${name} <${email}>` : `<${email}>`;
+  const result = await git([...mailmapConfig(aliasFile), "check-mailmap", contact], cwd);
+  const mapped = /<([^>]*)>\s*$/.exec(result.stdout.trim())?.[1];
+  return result.code === 0 && mapped ? mapped : email;
+}
+
 export function buildLogArgs(options: LogOptions): string[] {
   const args = [
     "-c",
     "core.quotePath=false",
+    ...mailmapConfig(options.aliasFile),
     "log",
+    "--use-mailmap",
     "--numstat",
     "--no-color",
     "--no-ext-diff",

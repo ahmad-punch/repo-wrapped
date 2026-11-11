@@ -1,5 +1,7 @@
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import { UserError } from "./errors.js";
-import { currentUserEmail, inspectRepo, streamCommits } from "./git.js";
+import { canonicalEmail, currentUserEmail, inspectRepo, streamCommits } from "./git.js";
 import { StatsCollector, type WrappedStats } from "./stats.js";
 
 export interface WrapOptions {
@@ -10,6 +12,7 @@ export interface WrapOptions {
   author?: string;
   allAuthors: boolean;
   branch?: string;
+  aliasFile?: string;
   top: number;
 }
 
@@ -20,7 +23,8 @@ export async function collectStats(options: WrapOptions): Promise<WrappedStats> 
     throw new UserError(`${repo.name} has no commits yet. Make your first commit, then come back for your wrap.`);
   }
   const range = dateRange(options);
-  const author = await resolveAuthor(options, repo.root);
+  const aliasFile = options.aliasFile ? resolveAliasFile(options.aliasFile) : undefined;
+  const author = await resolveAuthor(options, repo.root, aliasFile);
   const collector = new StatsCollector();
   await streamCommits(
     repo.root,
@@ -28,6 +32,7 @@ export async function collectStats(options: WrapOptions): Promise<WrappedStats> 
       ...range,
       ...(author.pattern ? { author: author.pattern } : {}),
       ...(options.branch ? { branch: options.branch } : {}),
+      ...(aliasFile ? { aliasFile } : {}),
     },
     (commit) => collector.add(commit),
   );
@@ -38,6 +43,7 @@ export async function collectStats(options: WrapOptions): Promise<WrappedStats> 
       until: range.until ?? null,
       author: author.label,
       allAuthors: options.allAuthors,
+      aliasFile: aliasFile ?? null,
     },
     top: options.top,
     ...(options.year ? { year: options.year } : {}),
@@ -70,13 +76,35 @@ interface AuthorFilter {
 /**
  * An explicit --author always wins. Otherwise the wrap is personal: it uses
  * the repo's git user.email, unless --all-authors asks for the whole team.
+ * The email goes through the mailmap first, because git matches --author
+ * against the mapped identity.
  */
-async function resolveAuthor(options: WrapOptions, root: string): Promise<AuthorFilter> {
+async function resolveAuthor(options: WrapOptions, root: string, aliasFile?: string): Promise<AuthorFilter> {
   if (options.author) return { pattern: options.author, label: options.author };
   if (options.allAuthors) return { pattern: null, label: null };
   const email = await currentUserEmail(root);
   if (!email) return { pattern: null, label: null };
-  return { pattern: `<${escapeRegex(email)}>`, label: email };
+  const canonical = await canonicalEmail(root, email, aliasFile);
+  return { pattern: `<${escapeRegex(canonical)}>`, label: canonical };
+}
+
+/** Resolved against the working directory, so `--alias-file ./team.mailmap` means what it says. */
+function resolveAliasFile(path: string): string {
+  const absolute = resolve(path);
+  if (!isFile(absolute)) {
+    throw new UserError(
+      `Alias file ${absolute} was not found. Create it in .mailmap format, one line per alias: Proper Name <proper@email> <alias@email>`,
+    );
+  }
+  return absolute;
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function escapeRegex(text: string): string {

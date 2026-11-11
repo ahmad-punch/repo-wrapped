@@ -51,7 +51,13 @@ export interface Person {
 
 export interface WrappedStats {
   repo: { name: string; path: string; branch: string };
-  filters: { since: string | null; until: string | null; author: string | null; allAuthors: boolean };
+  filters: {
+    since: string | null;
+    until: string | null;
+    author: string | null;
+    allAuthors: boolean;
+    aliasFile: string | null;
+  };
   period: { first: string | null; last: string | null; label: string };
   totals: {
     commits: number;
