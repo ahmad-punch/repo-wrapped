@@ -6,7 +6,7 @@ import { colors, shouldUseColor } from "./render/colors.js";
 import { renderMarkdown } from "./render/markdown.js";
 import { renderSvg } from "./render/svg.js";
 import { VERSION } from "./version.js";
-import { collectStats } from "./wrap.js";
+import { collectWrap } from "./wrap.js";
 
 export interface Io {
   stdout: (text: string) => void;
@@ -20,6 +20,7 @@ interface CliOptions {
   since?: string;
   until?: string;
   year?: string;
+  compare?: string;
   author?: string;
   allAuthors?: boolean;
   branch?: string;
@@ -48,6 +49,7 @@ function buildProgram(): Command {
     .option("--since <date>", "only commits after this date (anything git understands)")
     .option("--until <date>", "only commits before this date")
     .option("--year <yyyy>", "shortcut for --since <yyyy>-01-01 --until <yyyy>-12-31")
+    .option("--compare <yyyy>", "show --year (default: this year) side by side with another year")
     .option("--author <pattern>", "only commits whose author matches (default: your git user.email)")
     .option("--all-authors", "wrap every author and show a leaderboard and bus factor")
     .option("--branch <name>", "branch or revision to read (default: HEAD)")
@@ -74,11 +76,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const options = program.opts<CliOptions>();
   const path = program.args[0] ?? ".";
   try {
-    const stats = await collectStats({
+    const { stats, comparison } = await collectWrap({
       path,
       allAuthors: options.allAuthors ?? false,
       top: options.top,
-      ...pick(options, ["since", "until", "year", "author", "branch", "aliasFile"]),
+      ...pick(options, ["since", "until", "year", "compare", "author", "branch", "aliasFile"]),
     });
     if (options.svg) {
       await writeFile(options.svg, renderSvg(stats), "utf8");
@@ -87,7 +89,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       await writeFile(options.md, renderMarkdown(stats), "utf8");
     }
     if (options.json) {
-      io.stdout(`${JSON.stringify(stats, null, 2)}\n`);
+      io.stdout(`${JSON.stringify(comparison ? { ...stats, comparison } : stats, null, 2)}\n`);
     } else if (options.md === true) {
       io.stdout(renderMarkdown(stats));
     } else {

@@ -1,7 +1,8 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
+import { compareYears, type Comparison } from "./compare.js";
 import { UserError } from "./errors.js";
-import { canonicalEmail, currentUserEmail, inspectRepo, streamCommits } from "./git.js";
+import { canonicalEmail, currentUserEmail, inspectRepo, streamCommits, type RepoInfo } from "./git.js";
 import { StatsCollector, type WrappedStats } from "./stats.js";
 
 export interface WrapOptions {
@@ -9,6 +10,7 @@ export interface WrapOptions {
   since?: string;
   until?: string;
   year?: string;
+  compare?: string;
   author?: string;
   allAuthors: boolean;
   branch?: string;
@@ -16,15 +18,79 @@ export interface WrapOptions {
   top: number;
 }
 
-/** Turns CLI options into finished stats, reading the log exactly once. */
+export interface Wrap {
+  stats: WrappedStats;
+  comparison: Comparison | null;
+}
+
+/** What every read of the log shares: the repo, the author filter and the alias file. */
+interface Source {
+  repo: RepoInfo;
+  author: AuthorFilter;
+  aliasFile: string | undefined;
+}
+
+/**
+ * Turns CLI options into finished stats, reading the log exactly once per
+ * year. With --compare, both years stream concurrently.
+ */
+export async function collectWrap(options: WrapOptions, now = new Date()): Promise<Wrap> {
+  const selected = selectYears(options, now);
+  const source = await openSource(selected);
+  if (!selected.compare) {
+    return { stats: await readStats(source, selected), comparison: null };
+  }
+  const [stats, previous] = await Promise.all([
+    readStats(source, selected),
+    readRange(source, { ...selected, year: selected.compare }),
+  ]);
+  const years = { year: selected.year!, against: selected.compare };
+  return { stats, comparison: compareYears(stats, previous, years) };
+}
+
 export async function collectStats(options: WrapOptions): Promise<WrappedStats> {
+  return (await collectWrap(options)).stats;
+}
+
+/**
+ * --compare works on whole calendar years, so it fills in --year with the
+ * current year when none is given and refuses a free-form date range.
+ */
+function selectYears(options: WrapOptions, now: Date): WrapOptions {
+  if (options.compare === undefined) return options;
+  if (options.since || options.until) {
+    throw new UserError("--compare works on whole calendar years. Use --year <yyyy> --compare <yyyy> instead of --since/--until.");
+  }
+  if (!/^\d{4}$/.test(options.compare)) {
+    throw new UserError(`--compare expects a four-digit year such as 2025, got "${options.compare}".`);
+  }
+  const year = options.year ?? String(now.getFullYear());
+  if (options.compare === year) {
+    throw new UserError(`${year} is already the year being wrapped. Compare it with another one, such as --compare ${Number(year) - 1}.`);
+  }
+  return { ...options, year };
+}
+
+async function openSource(options: WrapOptions): Promise<Source> {
   const repo = await inspectRepo(options.path);
   if (!repo.hasCommits) {
     throw new UserError(`${repo.name} has no commits yet. Make your first commit, then come back for your wrap.`);
   }
-  const range = dateRange(options);
   const aliasFile = options.aliasFile ? resolveAliasFile(options.aliasFile) : undefined;
   const author = await resolveAuthor(options, repo.root, aliasFile);
+  return { repo, author, aliasFile };
+}
+
+/** Like `readRange`, but an empty result is an error the user can act on. */
+async function readStats(source: Source, options: WrapOptions): Promise<WrappedStats> {
+  const stats = await readRange(source, options);
+  if (stats.totals.commits === 0) throw new UserError(emptyRangeMessage(options, source.author.label));
+  return stats;
+}
+
+async function readRange(source: Source, options: WrapOptions): Promise<WrappedStats> {
+  const { repo, author, aliasFile } = source;
+  const range = dateRange(options);
   const collector = new StatsCollector();
   await streamCommits(
     repo.root,
@@ -36,7 +102,7 @@ export async function collectStats(options: WrapOptions): Promise<WrappedStats> 
     },
     (commit) => collector.add(commit),
   );
-  const stats = collector.finish({
+  return collector.finish({
     repo: { name: repo.name, path: repo.root, branch: options.branch ?? "HEAD" },
     filters: {
       since: range.since ?? null,
@@ -48,8 +114,6 @@ export async function collectStats(options: WrapOptions): Promise<WrappedStats> 
     top: options.top,
     ...(options.year ? { year: options.year } : {}),
   });
-  if (stats.totals.commits === 0) throw new UserError(emptyRangeMessage(options, author.label));
-  return stats;
 }
 
 function dateRange(options: WrapOptions): { since?: string; until?: string } {

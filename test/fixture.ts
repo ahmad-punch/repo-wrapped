@@ -69,9 +69,35 @@ export function initRepo(dir: string, userEmail = ADA.email): void {
  */
 export function buildFixtureRepo(): Fixture {
   const fixture = scratchDir();
+  initRepo(fixture.dir);
+  writeHistory2026(fixture.dir);
+  return fixture;
+}
+
+/**
+ * The same 2026 history, preceded by a quieter 2025 in which Ada kept office
+ * hours on a Python side project. Paths do not overlap, so 2026 stats match
+ * the single-year fixture exactly.
+ */
+export function buildTwoYearFixtureRepo(): Fixture {
+  const fixture = scratchDir();
   const { dir } = fixture;
   initRepo(dir);
 
+  write(dir, "legacy/importer.py", 60);
+  commit(dir, ADA, "2025-03-03T14:00:00+00:00", "Add CSV importer");
+  write(dir, "legacy/importer.py", 70);
+  commit(dir, ADA, "2025-03-04T14:20:00+00:00", "Handle quoted fields");
+  write(dir, "legacy/README.md", 8, "readme");
+  commit(dir, ADA, "2025-03-04T16:45:00+00:00", "Document the importer");
+  write(dir, "legacy/importer.py", 25);
+  commit(dir, ADA, "2025-06-11T10:30:00+00:00", "Remove dead code paths");
+
+  writeHistory2026(dir);
+  return fixture;
+}
+
+function writeHistory2026(dir: string): void {
   write(dir, "src/parse.ts", 40);
   commit(dir, ADA, "2026-01-05T23:15:00+00:00", "feat: initial log parser");
 
@@ -107,6 +133,4 @@ export function buildFixtureRepo(): Fixture {
 
   write(dir, "src/parse.ts", 30);
   commit(dir, ADA, "2026-01-13T23:50:00+00:00", "refactor(parser): oops, trim dead branches");
-
-  return fixture;
 }
