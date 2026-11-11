@@ -83,15 +83,15 @@ export async function main(argv: string[], io: Io): Promise<number> {
       ...pick(options, ["since", "until", "year", "compare", "author", "branch", "aliasFile"]),
     });
     if (options.svg) {
-      await writeFile(options.svg, renderSvg(stats), "utf8");
+      await writeFile(options.svg, renderSvg(stats, comparison), "utf8");
     }
     if (typeof options.md === "string") {
-      await writeFile(options.md, renderMarkdown(stats), "utf8");
+      await writeFile(options.md, renderMarkdown(stats, comparison), "utf8");
     }
     if (options.json) {
       io.stdout(`${JSON.stringify(comparison ? { ...stats, comparison } : stats, null, 2)}\n`);
     } else if (options.md === true) {
-      io.stdout(renderMarkdown(stats));
+      io.stdout(renderMarkdown(stats, comparison));
     } else {
       const useColor = shouldUseColor({ flag: options.color, isTTY: io.isTTY, env: io.env });
       io.stdout(
@@ -99,6 +99,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
           colors: colors(useColor),
           width: cardWidthFor(io.columns),
           allAuthors: options.allAuthors ?? false,
+          comparison,
         }),
       );
     }

@@ -1,8 +1,10 @@
+import type { Comparison, MetricDelta, TraitChange } from "../compare.js";
 import type { HourPersona, HourShares } from "../persona.js";
 import { WEEKDAYS, plural, type Ranked, type WrappedStats } from "../stats.js";
 import type { Colors } from "./colors.js";
 import {
   bar,
+  changeText,
   fit,
   fitPath,
   formatNumber,
@@ -10,6 +12,7 @@ import {
   padEnd,
   padStart,
   percent,
+  shiftText,
   sparkline,
   stripAnsi,
   visibleWidth,
@@ -21,6 +24,7 @@ export interface CardOptions {
   /** Total card width in columns, borders included. */
   width: number;
   allAuthors: boolean;
+  comparison?: Comparison | null;
 }
 
 interface Ui {
@@ -48,6 +52,7 @@ export function renderCards(stats: WrappedStats, options: CardOptions): string {
     sizeCard(stats, ui),
     messagesCard(stats, ui),
     collaborationCard(stats, ui, options.allAuthors),
+    ...(options.comparison ? [compareCard(options.comparison, ui)] : []),
     finaleCard(stats, ui),
   ];
   return cards.map((card) => box(card, ui)).join("\n\n") + "\n";
@@ -308,6 +313,53 @@ function busFactorLine(factor: number): string {
   if (factor <= 1) return "One person wrote half the commits. Buy them lunch, and write some docs.";
   if (factor === 2) return "Two people wrote half the commits. Pair them with someone new.";
   return `${factor} people share half the commits. Healthy spread.`;
+}
+
+function compareCard(comparison: Comparison, ui: Ui): Card {
+  const { c } = ui;
+  const title = `${comparison.year} VS ${comparison.against}`;
+  if (comparison.empty) return { title, lines: wrap(comparison.summary, ui.inner) };
+  const { metrics, traits } = comparison;
+  const labelWidth = Math.max(...[...metrics, ...traits].map((row) => row.label.length)) + 2;
+  const nowWidth = Math.max(comparison.year.length, ...metrics.map((m) => formatNumber(m.current).length)) + 2;
+  const thenWidth = Math.max(comparison.against.length, ...metrics.map((m) => formatNumber(m.previous).length)) + 2;
+  const header = c.dim(`${" ".repeat(labelWidth)}${padStart(comparison.year, nowWidth)}${padStart(comparison.against, thenWidth)}  change`);
+  const rows = metrics.map((metric) => {
+    const left = `${padEnd(metric.label, labelWidth)}${c.bold(padStart(formatNumber(metric.current), nowWidth))}${c.dim(padStart(formatNumber(metric.previous), thenWidth))}  `;
+    return left + metricChange(ui, metric, ui.inner - visibleWidth(left));
+  });
+  return {
+    title,
+    lines: [
+      header,
+      ...rows,
+      "",
+      ...traits.flatMap((trait) => traitLines(ui, trait, labelWidth, comparison.peakHourShift)),
+      "",
+      ...wrap(comparison.summary, ui.inner).map((line) => c.italic(line)),
+    ],
+  };
+}
+
+/** Drops the percentage when the column is too narrow for it. */
+function metricChange(ui: Ui, metric: MetricDelta, room: number): string {
+  const full = changeText(metric.change, metric.percent);
+  const text = visibleWidth(full) <= room ? full : changeText(metric.change, null);
+  if (metric.change === 0) return ui.c.dim(text);
+  return metric.change > 0 ? ui.c.green(text) : ui.c.red(text);
+}
+
+/** One line per trait, or two when the old value does not fit beside the new one. */
+function traitLines(ui: Ui, trait: TraitChange, labelWidth: number, shift: number | null): string[] {
+  const { c } = ui;
+  const head = `${padEnd(trait.label, labelWidth)}${c.bold(trait.current)}`;
+  let note = c.dim("same");
+  if (trait.changed) {
+    const moved = trait.key === "peakHour" && shift ? `${shiftText(shift)}, ` : "";
+    note = c.dim(`${moved}was ${trait.previous}`);
+  }
+  const line = `${head}  ${note}`;
+  return visibleWidth(line) <= ui.inner ? [line] : [head, `${" ".repeat(labelWidth)}${note}`];
 }
 
 function finaleCard(stats: WrappedStats, ui: Ui): Card {

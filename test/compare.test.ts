@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hourShift, type Comparison } from "../src/compare.js";
 import { main } from "../src/main.js";
+import { renderMarkdown } from "../src/render/markdown.js";
+import { renderSvg } from "../src/render/svg.js";
+import { visibleWidth } from "../src/render/text.js";
 import type { WrappedStats } from "../src/stats.js";
 import { collectWrap } from "../src/wrap.js";
 import { buildTwoYearFixtureRepo, type Fixture } from "./fixture.js";
@@ -13,7 +16,7 @@ interface Run {
   stderr: string;
 }
 
-async function run(argv: string[]): Promise<Run> {
+async function run(argv: string[], columns?: number): Promise<Run> {
   let stdout = "";
   let stderr = "";
   const code = await main(argv, {
@@ -21,6 +24,7 @@ async function run(argv: string[]): Promise<Run> {
     stderr: (text) => (stderr += text),
     env: {},
     isTTY: false,
+    ...(columns ? { columns } : {}),
   });
   return { code, stdout, stderr };
 }
@@ -108,6 +112,68 @@ describe("--compare year selection", () => {
     const output = await run([repo.dir, ...args]);
     expect(output.code).toBe(1);
     expect(output.stderr).toMatch(message);
+  });
+});
+
+function card(output: string, title: string): string[] {
+  const lines = output.split("\n");
+  const start = lines.findIndex((line) => line.includes(title));
+  const end = lines.findIndex((line, i) => i > start && line.startsWith("╰"));
+  return lines.slice(start, end + 1);
+}
+
+describe("--compare rendering", () => {
+  it("adds an aligned year-versus-year card before the finale", async () => {
+    const { stdout } = await run([repo.dir, "--year", "2026", "--compare", "2025", "--no-color"]);
+    const lines = card(stdout, "2026 VS 2025");
+    expect(lines.map((line) => visibleWidth(line))).toEqual(lines.map(() => 64));
+    const body = lines.join("\n");
+    expect(body).toMatch(/Commits\s+7\s+4\s+▲ 3 \(\+75%\)/);
+    expect(body).toMatch(/Lines added\s+76\s+78\s+▼ 2 \(-3%\)/);
+    expect(body).toContain("Peak hour       23:00  ▲ 9h later, was 14:00");
+    expect(body).toContain("Peak day        Tue  same");
+    expect(stdout.indexOf("2026 VS 2025")).toBeLessThan(stdout.indexOf("YOUR 2026 IN ONE LINE"));
+  });
+
+  it("stays inside the box on a narrow terminal", async () => {
+    const { stdout } = await run([repo.dir, "--year", "2026", "--compare", "2025", "--no-color"], 46);
+    const lines = card(stdout, "2026 VS 2025");
+    expect(lines.map((line) => visibleWidth(line))).toEqual(lines.map(() => 44));
+    expect(lines.join("\n")).toContain("was The Steady Tinkerer");
+  });
+
+  it("prints the empty-year explanation in the card", async () => {
+    const { stdout } = await run([repo.dir, "--year", "2026", "--compare", "2023", "--no-color"]);
+    expect(card(stdout, "2026 VS 2023").join(" ")).toMatch(/No commits by ada@example\.com in\s+2023/);
+  });
+
+  it("puts delta badges and the summary on a stable SVG card", async () => {
+    const { stats, comparison } = await collectWrap({
+      path: repo.dir,
+      year: "2026",
+      compare: "2025",
+      allAuthors: false,
+      top: 5,
+    });
+    const svg = renderSvg(stats, comparison);
+    expect(svg).toContain("REPO WRAPPED · 2026 VS 2025");
+    expect(svg).toContain("▲ 75% vs 2025");
+    expect(svg).toContain("2025: Python");
+    await expect(svg).toMatchFileSnapshot("__snapshots__/fixture-compare-card.svg");
+  });
+
+  it("adds a comparison table to the Markdown summary", async () => {
+    const { stats, comparison } = await collectWrap({
+      path: repo.dir,
+      year: "2026",
+      compare: "2025",
+      allAuthors: false,
+      top: 5,
+    });
+    const markdown = renderMarkdown(stats, comparison);
+    expect(markdown).toContain("## 2026 vs 2025");
+    expect(markdown).toContain("| Commits | 7 | 4 | ▲ 3 (+75%) |");
+    expect(markdown).toContain("| Persona | Night owl | 9-to-5er | changed |");
   });
 });
 

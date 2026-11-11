@@ -105,3 +105,16 @@ export function percent(share: number): string {
 export function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
+
+/** "▲ 3 (+75%)", "▼ 120 (-8%)" or "= same". Pass a null share to leave the percentage out. */
+export function changeText(change: number, share: number | null): string {
+  if (change === 0) return "= same";
+  const amount = `${change > 0 ? "▲" : "▼"} ${formatNumber(Math.abs(change))}`;
+  return share === null ? amount : `${amount} (${change > 0 ? "+" : "-"}${percent(Math.abs(share))})`;
+}
+
+/** "▲ 9h later" or "▼ 2h earlier" for a peak hour that moved round the clock. */
+export function shiftText(hours: number): string {
+  if (hours === 0) return "= same";
+  return hours > 0 ? `▲ ${hours}h later` : `▼ ${-hours}h earlier`;
+}

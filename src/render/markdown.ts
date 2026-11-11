@@ -1,5 +1,6 @@
+import type { Comparison } from "../compare.js";
 import { plural, type WrappedStats } from "../stats.js";
-import { formatNumber, hourLabel, percent, sparkline } from "./text.js";
+import { changeText, formatNumber, hourLabel, percent, shiftText, sparkline } from "./text.js";
 
 function cell(text: string): string {
   return text.replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -17,7 +18,24 @@ function span(value: { days: number; start: string; end: string } | null, noun: 
   return value ? `${plural(value.days, noun)} (${value.start} to ${value.end})` : "n/a";
 }
 
-export function renderMarkdown(stats: WrappedStats): string {
+function comparisonSection(comparison: Comparison): string[] {
+  const lines = [`## ${comparison.year} vs ${comparison.against}`, "", `> ${comparison.summary}`];
+  if (comparison.empty) return lines;
+  const headers = ["Stat", comparison.year, comparison.against, "Change"];
+  const metricRows = comparison.metrics.map((m) => [
+    m.label,
+    formatNumber(m.current),
+    formatNumber(m.previous),
+    changeText(m.change, m.percent),
+  ]);
+  const traitRows = comparison.traits.map((t) => {
+    const shift = t.key === "peakHour" && comparison.peakHourShift ? shiftText(comparison.peakHourShift) : null;
+    return [t.label, t.current, t.previous, t.changed ? (shift ?? "changed") : "same"];
+  });
+  return [...lines, "", ...table(headers, [...metricRows, ...traitRows])];
+}
+
+export function renderMarkdown(stats: WrappedStats, comparison: Comparison | null = null): string {
   const { totals, streaks, time, files, size, messages, collaboration } = stats;
   const lines: string[] = [
     `# ${stats.repo.name}: wrapped ${stats.period.label}`,
@@ -85,6 +103,7 @@ export function renderMarkdown(stats: WrappedStats): string {
       `Bus factor: **${collaboration.busFactor}**`,
     );
   }
+  if (comparison) lines.push("", ...comparisonSection(comparison));
   lines.push("", "_Generated offline by repo-wrapped._", "");
   return lines.join("\n");
 }

@@ -1,5 +1,6 @@
+import type { Comparison, MetricKey, TraitKey } from "../compare.js";
 import type { WrappedStats } from "../stats.js";
-import { formatNumber, hourLabel } from "./text.js";
+import { changeText, formatNumber, hourLabel, percent } from "./text.js";
 
 export const SVG_WIDTH = 1200;
 export const SVG_HEIGHT = 630;
@@ -24,13 +25,44 @@ function text(x: number, y: number, size: number, content: string, extra = ""): 
   return `<text x="${x}" y="${y}" font-size="${size}" ${extra}>${escapeXml(content)}</text>`;
 }
 
-function tile(x: number, value: string, label: string): string {
+interface Badge {
+  text: string;
+  trend: "up" | "down" | "flat";
+}
+
+const TREND_FILL: Record<Badge["trend"], string> = { up: "#a3e635", down: "#f9a8d4", flat: "#ffffff" };
+
+function tile(x: number, value: string, label: string, badge: Badge | null = null): string {
   const valueSize = value.length > 7 ? 38 : 56;
-  return [
+  const parts = [
     `<rect x="${x}" y="236" width="250" height="128" rx="22" fill="#ffffff" fill-opacity="0.1"/>`,
     text(x + 24, 310, valueSize, value, 'font-weight="800"'),
     text(x + 24, 344, 20, label, 'fill-opacity="0.75"'),
-  ].join("\n  ");
+  ];
+  if (badge) {
+    parts.push(text(x + 226, 262, 16, badge.text, `font-weight="700" text-anchor="end" fill="${TREND_FILL[badge.trend]}"`));
+  }
+  return parts.join("\n  ");
+}
+
+/** The compact comparison: one badge per tile, e.g. "▲ 75% vs 2025". */
+function metricBadge(comparison: Comparison | null, key: MetricKey): Badge | null {
+  const metric = comparison?.metrics.find((m) => m.key === key);
+  if (!comparison || !metric) return null;
+  const vs = `vs ${comparison.against}`;
+  if (metric.change === 0) return { text: `same as ${comparison.against}`, trend: "flat" };
+  const trend = metric.change > 0 ? "up" : "down";
+  const amount = metric.percent === null
+    ? changeText(metric.change, null)
+    : `${trend === "up" ? "▲" : "▼"} ${percent(Math.abs(metric.percent))}`;
+  return { text: `${amount} ${vs}`, trend };
+}
+
+function traitBadge(comparison: Comparison | null, key: TraitKey): Badge | null {
+  const trait = comparison?.traits.find((t) => t.key === key);
+  if (!comparison || !trait) return null;
+  const text = trait.changed ? `${comparison.against}: ${clip(trait.previous, 10)}` : `same as ${comparison.against}`;
+  return { text, trend: "flat" };
 }
 
 function hourBars(byHour: number[]): string {
@@ -47,9 +79,14 @@ function hourBars(byHour: number[]): string {
   return [...bars, ...labels].join("\n  ");
 }
 
-/** A 1200x630 OpenGraph card. Uses only system fonts so it renders anywhere. */
-export function renderSvg(stats: WrappedStats): string {
+/**
+ * A 1200x630 OpenGraph card. Uses only system fonts so it renders anywhere.
+ * With a comparison, tiles gain a delta badge and the footer summarises the change.
+ */
+export function renderSvg(stats: WrappedStats, comparison: Comparison | null = null): string {
   const { totals, time, personality, period } = stats;
+  const heading = comparison ? `${period.label} VS ${comparison.against}` : period.label;
+  const footer = comparison ? comparison.summary : stats.oneLiner;
   const language = stats.files.languages[0]?.name ?? "n/a";
   const range = period.first && period.last ? `${period.first} → ${period.last}` : "no commits";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_WIDTH}" height="${SVG_HEIGHT}" viewBox="0 0 ${SVG_WIDTH} ${SVG_HEIGHT}" role="img" aria-label="${escapeXml(`${stats.repo.name} wrapped ${period.label}: ${stats.oneLiner}`)}">
@@ -68,20 +105,20 @@ export function renderSvg(stats: WrappedStats): string {
   <circle cx="1080" cy="96" r="190" fill="#f472b6" fill-opacity="0.18"/>
   <circle cx="1150" cy="250" r="90" fill="#22d3ee" fill-opacity="0.14"/>
   <g font-family="${FONT}" fill="#ffffff">
-  ${text(64, 92, 22, `REPO WRAPPED · ${period.label}`, 'font-weight="700" letter-spacing="4" fill="#f9a8d4"')}
+  ${text(64, 92, 22, `REPO WRAPPED · ${heading}`, 'font-weight="700" letter-spacing="4" fill="#f9a8d4"')}
   ${text(64, 152, 54, clip(stats.repo.name, 30), 'font-weight="800"')}
   ${text(64, 192, 22, `${stats.repo.branch} · ${range}`, 'fill-opacity="0.75"')}
-  ${tile(64, formatNumber(totals.commits), "commits")}
-  ${tile(338, formatNumber(totals.activeDays), "active days")}
-  ${tile(612, formatNumber(stats.streaks.longest?.days ?? 0), "day best streak")}
-  ${tile(886, clip(language, 11), "top language")}
+  ${tile(64, formatNumber(totals.commits), "commits", metricBadge(comparison, "commits"))}
+  ${tile(338, formatNumber(totals.activeDays), "active days", metricBadge(comparison, "activeDays"))}
+  ${tile(612, formatNumber(stats.streaks.longest?.days ?? 0), "day best streak", metricBadge(comparison, "longestStreak"))}
+  ${tile(886, clip(language, 11), "top language", traitBadge(comparison, "topLanguage"))}
   ${text(64, 408, 18, "YOUR HOUR", 'font-weight="700" letter-spacing="3" fill-opacity="0.75"')}
   ${hourBars(time.byHour)}
   ${text(720, 408, 18, "CODING PERSONALITY", 'font-weight="700" letter-spacing="3" fill-opacity="0.75"')}
   ${text(720, 462, 46, `The ${personality.adjective}`, 'font-weight="800"')}
   ${text(720, 516, 46, personality.noun, 'font-weight="800" fill="#a3e635"')}
   ${text(720, 556, 22, `${time.persona} · peak ${hourLabel(time.peakHour)} · ${time.peakWeekday}`, 'fill-opacity="0.85"')}
-  ${text(64, 606, 18, clip(stats.oneLiner, 118), 'fill-opacity="0.65"')}
+  ${text(64, 606, 18, clip(footer, 118), 'fill-opacity="0.65"')}
   </g>
 </svg>
 `;
