@@ -67,6 +67,35 @@ Full output continues with top files, biggest commits, co-authors and a closing 
 
 ![repo-wrapped share card](docs/demo.svg)
 
+`--compare` puts two years side by side. A real run on [my profile README](https://github.com/ahmad-punch/ahmad-punch), cloned as `profile-readme`, with an alias file that folds in a commit made from GitHub's web editor under the noreply address:
+
+```text
+$ repo-wrapped ~/code/profile-readme --year 2026 --compare 2023 --alias-file aliases.mailmap
+...
+╭─ 2026 VS 2023 ───────────────────────────────────────────────╮
+│                                                              │
+│                   2026  2023  change                         │
+│ Commits              4     6  ▼ 2 (-33%)                     │
+│ Active days          3     3  = same                         │
+│ Longest streak       1     2  ▼ 1 (-50%)                     │
+│ Files touched        1     1  = same                         │
+│ Lines added         88    70  ▲ 18 (+26%)                    │
+│ Lines deleted       89    21  ▲ 68 (+324%)                   │
+│                                                              │
+│ Peak hour       10:00  ▼ 1h earlier, was 11:00               │
+│ Peak day        Wed  was Thu                                 │
+│ Persona         Early bird  was 9-to-5er                     │
+│ Top language    Markdown  same                               │
+│ Personality     The Sunrise Gardener  was The Steady Builder │
+│                                                              │
+│ 33% fewer commits than 2023, and a switch from 9-to-5er to   │
+│ Early bird.                                                  │
+│                                                              │
+╰──────────────────────────────────────────────────────────────╯
+```
+
+With `--svg`, each tile on the share card gains a badge such as `▼ 33% vs 2023`, and the footer carries the summary line.
+
 ## Why
 
 Year-end recaps exist for music, but not for the place many of us spend more hours. Hosted dashboards need a token and only see what was pushed. `repo-wrapped` runs locally against any clone, including private and unpushed work, reads nothing but `git log`, and sends nothing anywhere.
@@ -87,13 +116,15 @@ pnpm link --global                  # optional: puts `repo-wrapped` on your PATH
 ## Usage
 
 ```sh
-repo-wrapped                         # current repo, your commits (git config user.email)
-repo-wrapped ~/code/app --year 2026  # one calendar year
-repo-wrapped --all-authors --top 10  # everyone, with a leaderboard and bus factor
+repo-wrapped                                          # current repo, your commits (git config user.email)
+repo-wrapped ~/code/app --year 2026                   # one calendar year
+repo-wrapped --year 2026 --compare 2025               # this year against last, side by side
+repo-wrapped --all-authors --alias-file team.mailmap  # merge people who commit under several names
+repo-wrapped --all-authors --top 10                   # everyone, with a leaderboard and bus factor
 repo-wrapped --author "Ada" --since "6 months ago" --branch main
-repo-wrapped --json > stats.json     # raw numbers for your own charts
-repo-wrapped --svg wrapped.svg       # shareable 1200x630 card
-repo-wrapped --md wrapped.md         # Markdown summary (omit the file to print it)
+repo-wrapped --json > stats.json                      # raw numbers for your own charts
+repo-wrapped --svg wrapped.svg                        # shareable 1200x630 card
+repo-wrapped --md wrapped.md                          # Markdown summary (omit the file to print it)
 ```
 
 | Flag | What it does |
@@ -101,16 +132,32 @@ repo-wrapped --md wrapped.md         # Markdown summary (omit the file to print 
 | `[path]` | Repository to read. Defaults to the current directory. |
 | `--since`, `--until` | Date range, in any format git accepts (`2026-01-01`, `"3 months ago"`). |
 | `--year <yyyy>` | Shortcut for a single calendar year. |
+| `--compare <yyyy>` | Show the `--year` (default: the current year) against another year: deltas for commits, active days, streak, files and lines, plus peak hour, persona, language and personality changes. Included in `--json`, `--svg` and `--md`. |
 | `--author <pattern>` | Author name or email pattern. Defaults to your `user.email` for this repo. |
 | `--all-authors` | Include everyone, and add the leaderboard and bus-factor estimate. |
 | `--branch <name>` | Branch or revision to read. Defaults to `HEAD`. |
+| `--alias-file <file>` | Extra [`.mailmap`-format](https://git-scm.com/docs/gitmailmap) file of author aliases, applied on top of the repo's own `.mailmap`. |
 | `--top <n>` | Length of each top list (1 to 100, default 5). |
 | `--json` | Print the full stats object instead of cards. |
 | `--svg <file>` | Write the share card. |
 | `--md [file]` | Write or print a Markdown summary. |
 | `--no-color` | Plain output. `NO_COLOR` and non-TTY output turn colour off too. |
 
-What you get: commits, active days, longest streak and longest break, busiest day, merges and reverts; hour and weekday histograms with a persona (night owl, early bird, 9-to-5er, weekend warrior); top files, directories and languages; biggest and smallest commits and your additions-to-deletions ratio; average subject length, top words minus stop-words, share of conventional commits, wip/typo/oops confessions and emoji use; `Co-authored-by` pairing; and a final one-line summary with a deterministic personality label.
+### Author aliases
+
+The repo's `.mailmap` is always respected, for names, emails and `--author` matching alike. When you cannot or do not want to commit one, put the same lines in a file of your own and pass it with `--alias-file`. Each line maps an alias email to the identity it should count as:
+
+```text
+# Proper Name <proper@email>   <alias@email>
+Ada Lovelace <ada@example.com> <ada@old-job.example>
+Ada Lovelace <ada@example.com> <12345+ada@users.noreply.github.com>
+```
+
+Your default personal wrap follows the mapping too, so if your `user.email` is one of the aliases you still get every commit made under the canonical identity.
+
+### What you get
+
+Commits, active days, longest streak and longest break, busiest day, merges and reverts; hour and weekday histograms with a persona (night owl, early bird, 9-to-5er, weekend warrior); top files, directories and languages; biggest and smallest commits and your additions-to-deletions ratio; average subject length, top words minus stop-words, share of conventional commits, wip/typo/oops confessions and emoji use; `Co-authored-by` pairing; and a final one-line summary with a deterministic personality label.
 
 ## How it works
 
@@ -118,13 +165,14 @@ What you get: commits, active days, longest streak and longest break, busiest da
 2. Output is parsed as it streams and folded into a collector that keeps only running tallies, so memory stays flat on long histories.
 3. The finished stats object drives three renderers: box-drawn terminal cards (picocolors), a self-contained SVG using system fonts, and Markdown. `--json` prints the object itself.
 
+With `--compare`, the second year is read by its own `git log` run, concurrently with the first, using the same author and branch filters.
+
 Hours use each commit's own author timezone, so a 23:00 commit in Karachi and one in Berlin both count as late night. Lock files, `dist/`, minified and generated files are left out of the language and file rankings. More detail in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Roadmap
 
-- `--compare <year>` to show this year against last year side by side.
-- A `--mailmap`-style alias file for merging authors who commit under several names.
 - A PNG export alongside the SVG card for platforms that do not render SVG.
+- Run `Co-authored-by` trailers through the mailmap as well, so pairing stats merge aliases the way authors already do.
 
 ## Contributing
 
